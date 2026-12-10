@@ -37,96 +37,11 @@ const K_BRADFORD_INV: Matrix3x3<f64> = [
 ];
 
 pub fn compute_md5(data: &[u8]) -> [u8; 16] {
-    let mut sum = [0u8; 16];
-    let mut data64 = data.to_vec();
-    data64.push(128);
+    jxl_simd::md5::compute(data)
+}
 
-    // Add bytes such that ((size + 8) & 63) == 0
-    let extra = (64 - ((data64.len() + 8) & 63)) & 63;
-    data64.resize(data64.len() + extra, 0);
-
-    // Append length in bits as 64-bit little-endian
-    let bit_len = (data.len() as u64) << 3;
-    for i in (0..64).step_by(8) {
-        data64.push((bit_len >> i) as u8);
-    }
-
-    const SINEPARTS: [u32; 64] = [
-        0xd76aa478, 0xe8c7b756, 0x242070db, 0xc1bdceee, 0xf57c0faf, 0x4787c62a, 0xa8304613,
-        0xfd469501, 0x698098d8, 0x8b44f7af, 0xffff5bb1, 0x895cd7be, 0x6b901122, 0xfd987193,
-        0xa679438e, 0x49b40821, 0xf61e2562, 0xc040b340, 0x265e5a51, 0xe9b6c7aa, 0xd62f105d,
-        0x02441453, 0xd8a1e681, 0xe7d3fbc8, 0x21e1cde6, 0xc33707d6, 0xf4d50d87, 0x455a14ed,
-        0xa9e3e905, 0xfcefa3f8, 0x676f02d9, 0x8d2a4c8a, 0xfffa3942, 0x8771f681, 0x6d9d6122,
-        0xfde5380c, 0xa4beea44, 0x4bdecfa9, 0xf6bb4b60, 0xbebfbc70, 0x289b7ec6, 0xeaa127fa,
-        0xd4ef3085, 0x04881d05, 0xd9d4d039, 0xe6db99e5, 0x1fa27cf8, 0xc4ac5665, 0xf4292244,
-        0x432aff97, 0xab9423a7, 0xfc93a039, 0x655b59c3, 0x8f0ccc92, 0xffeff47d, 0x85845dd1,
-        0x6fa87e4f, 0xfe2ce6e0, 0xa3014314, 0x4e0811a1, 0xf7537e82, 0xbd3af235, 0x2ad7d2bb,
-        0xeb86d391,
-    ];
-
-    const SHIFT: [u32; 64] = [
-        7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 5, 9, 14, 20, 5, 9, 14, 20, 5,
-        9, 14, 20, 5, 9, 14, 20, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 6, 10,
-        15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21,
-    ];
-
-    let mut a0: u32 = 0x67452301;
-    let mut b0: u32 = 0xefcdab89;
-    let mut c0: u32 = 0x98badcfe;
-    let mut d0: u32 = 0x10325476;
-
-    for block in data64.chunks_exact(64) {
-        let words: [u32; 16] = std::array::from_fn(|i| {
-            u32::from_le_bytes(block[i * 4..i * 4 + 4].try_into().unwrap())
-        });
-        let mut a = a0;
-        let mut b = b0;
-        let mut c = c0;
-        let mut d = d0;
-
-        // One loop per round, so that each loop has a fixed function and unrolls.
-        macro_rules! round {
-            ($j:ident in $steps:expr, $f:expr, $g:expr) => {
-                for $j in $steps {
-                    let f = ($f)
-                        .wrapping_add(a)
-                        .wrapping_add(SINEPARTS[$j])
-                        .wrapping_add(words[$g]);
-                    a = d;
-                    d = c;
-                    c = b;
-                    b = b.wrapping_add(f.rotate_left(SHIFT[$j]));
-                }
-            };
-        }
-        round!(j in 0..16, (b & c) | (!b & d), j);
-        round!(j in 16..32, (d & b) | (!d & c), (5 * j + 1) & 0xf);
-        round!(j in 32..48, b ^ c ^ d, (3 * j + 5) & 0xf);
-        round!(j in 48..64, c ^ (b | !d), (7 * j) & 0xf);
-
-        a0 = a0.wrapping_add(a);
-        b0 = b0.wrapping_add(b);
-        c0 = c0.wrapping_add(c);
-        d0 = d0.wrapping_add(d);
-    }
-
-    sum[0] = a0 as u8;
-    sum[1] = (a0 >> 8) as u8;
-    sum[2] = (a0 >> 16) as u8;
-    sum[3] = (a0 >> 24) as u8;
-    sum[4] = b0 as u8;
-    sum[5] = (b0 >> 8) as u8;
-    sum[6] = (b0 >> 16) as u8;
-    sum[7] = (b0 >> 24) as u8;
-    sum[8] = c0 as u8;
-    sum[9] = (c0 >> 8) as u8;
-    sum[10] = (c0 >> 16) as u8;
-    sum[11] = (c0 >> 24) as u8;
-    sum[12] = d0 as u8;
-    sum[13] = (d0 >> 8) as u8;
-    sum[14] = (d0 >> 16) as u8;
-    sum[15] = (d0 >> 24) as u8;
-    sum
+pub fn compute_md5_many(inputs: &[&[u8]], outputs: &mut [[u8; 16]]) {
+    jxl_simd::md5::compute_many(inputs, outputs);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1123,20 +1038,28 @@ impl JxlColorEncoding {
 
         // The MD5 checksum (Profile ID) must be computed on the profile with
         // specific header fields zeroed out, as per the ICC specification.
-        let mut profile_for_checksum = final_icc_profile_data.clone();
-
-        if profile_for_checksum.len() >= 84 {
-            // Zero out Profile Flags at offset 44.
-            profile_for_checksum[44..48].fill(0);
-            // Zero out Rendering Intent at offset 64.
-            profile_for_checksum[64..68].fill(0);
+        // Save and zero the 8 header bytes in place to avoid cloning the profile.
+        let saved_header_fields = if final_icc_profile_data.len() >= 84 {
+            let flags: [u8; 4] = final_icc_profile_data[44..48].try_into().unwrap();
+            let intent: [u8; 4] = final_icc_profile_data[64..68].try_into().unwrap();
+            // Zero out Profile Flags at offset 44 and Rendering Intent at offset 64.
             // The Profile ID field at offset 84 is already zero at this stage.
-        }
+            final_icc_profile_data[44..48].fill(0);
+            final_icc_profile_data[64..68].fill(0);
+            Some((flags, intent))
+        } else {
+            None
+        };
 
         // Compute the MD5 hash on the modified profile data.
-        let checksum = compute_md5(&profile_for_checksum);
+        let checksum = compute_md5(&final_icc_profile_data);
 
-        // Write the 16-byte checksum into the "Profile ID" field of the *original*
+        if let Some((flags, intent)) = saved_header_fields {
+            final_icc_profile_data[44..48].copy_from_slice(&flags);
+            final_icc_profile_data[64..68].copy_from_slice(&intent);
+        }
+
+        // Write the 16-byte checksum into the "Profile ID" field of the
         // profile data buffer, starting at offset 84.
         if final_icc_profile_data.len() >= 100 {
             final_icc_profile_data[84..100].copy_from_slice(&checksum);
@@ -2123,6 +2046,23 @@ mod test {
             let hash = compute_md5(input.as_bytes());
             let hex: String = hash.iter().map(|e| format!("{:02x}", e)).collect();
             assert_eq!(hex, expected, "Failed for input: '{}'", input);
+        }
+
+        // Verify padding boundaries and multi-buffer SIMD batching match single-buffer MD5.
+        for len in [55usize, 56, 63, 64, 65, 119, 120, 127, 128, 129, 528] {
+            let bufs: Vec<Vec<u8>> = (0..16)
+                .map(|lane| {
+                    (0..len)
+                        .map(|i| ((lane * 29 + i * 17) & 0xff) as u8)
+                        .collect()
+                })
+                .collect();
+            let slices: Vec<&[u8]> = bufs.iter().map(Vec::as_slice).collect();
+            let mut batch_out = vec![[0u8; 16]; slices.len()];
+            compute_md5_many(&slices, &mut batch_out);
+            for (i, s) in slices.iter().enumerate() {
+                assert_eq!(batch_out[i], compute_md5(s), "len={len}, lane={i}");
+            }
         }
     }
 
